@@ -26,7 +26,7 @@ The repo holds **two independent projects**, deployable separately (for example 
 - Dashboard with movies, clips (create / edit / delete / complete), progress strip, "Up next" highlight, empty / loading / saving / error states.
 - Today's Focus (max 3 clips, validated against existing clips).
 - Persistence in MongoDB Atlas via Mongoose, with server-side validation.
-- Live voice coach using the Gemini Live API (streamed audio over a WebSocket), with transcript and interruption support.
+- Live voice coach using the Gemini Live API (streamed audio over a WebSocket), with a transcript. The microphone is gated during coach playback to prevent speaker echo from being sent back as user speech; speak after the coach finishes.
 - Approval gate: a new plan is only *proposed*; you press **Approve & save** (or Reject), or tell the coach "approve it".
 - Coach actions on existing data, by voice: edit movies and clips, tick clips done, add clips, set Today's Focus, approve/reject waiting plans. Each action appears in a **Coach activity** list with **Undo**. Deleting needs your click on an on-screen confirmation.
 - Access-key gate, CORS allow-list, best-effort rate limits, and a health endpoint that reports server and database state separately.

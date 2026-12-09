@@ -39,32 +39,16 @@ function createWorklet() {
   };
 }
 
-test('suppresses mic audio during coach playback and forwards it after playback', () => {
+test('suppresses mic audio throughout coach playback and forwards it afterward', () => {
   const worklet = createWorklet();
   worklet.setCoachSpeaking(true);
-  worklet.processChunk(0.01);
+  worklet.processChunk(0.1);
+  worklet.processChunk(0.1);
+  worklet.processChunk(0.1);
   assert.equal(worklet.processor.port.messages.length, 0);
 
   worklet.setCoachSpeaking(false);
-  worklet.processChunk(0.01);
+  worklet.processChunk(0.1);
   assert.equal(worklet.processor.port.messages.length, 1);
   assert.equal(typeof worklet.processor.port.messages[0].byteLength, 'number');
-});
-
-test('opens the mic and sends buffered onset after sustained user speech', () => {
-  const worklet = createWorklet();
-  worklet.setCoachSpeaking(true);
-  worklet.processChunk(0.1);
-  worklet.processChunk(0);
-  worklet.processChunk(0.1);
-  assert.equal(worklet.processor.port.messages.length, 0);
-
-  worklet.processChunk(0.1);
-  const interruption = worklet.processor.port.messages[0];
-  assert.equal(interruption.type, 'interrupt');
-  assert.equal(interruption.chunks.length, 2);
-  assert.ok(interruption.chunks.every((chunk) => typeof chunk.byteLength === 'number'));
-
-  worklet.processChunk(0.1);
-  assert.equal(typeof worklet.processor.port.messages[1].byteLength, 'number');
 });

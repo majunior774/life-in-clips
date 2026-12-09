@@ -4,6 +4,7 @@ import { api } from '../lib/api.js';
 
 const OUTPUT_SAMPLE_RATE = 24000; // Gemini Live returns 16-bit PCM at 24 kHz
 const GREETING = 'Greet the user in one short sentence and ask what they want to work on.';
+const PLAYBACK_ECHO_GUARD_MS = 500;
 
 function micErrorMessage(err) {
   switch (err?.name) {
@@ -40,7 +41,7 @@ function base64ToInt16(b64) {
  *
  * - The browser only ever holds a single-use, short-lived token minted by our server.
  * - Microphone audio is converted to 16 kHz PCM by an AudioWorklet; the coach's 24 kHz PCM
- *   replies are scheduled for gapless playback and flushed when the user interrupts.
+ *   replies are scheduled for gapless playback, with the mic gated during playback to prevent echo.
  * - This hook knows nothing about movies or the dashboard. When the model calls the
  *   tool call it hands the name and raw arguments to `onToolCall(name, args)`, which returns
  *   `{ ok, message, ... }`; that is sent back to the model as the tool result.
@@ -62,6 +63,7 @@ export function useVoiceSession({ onToolCall }) {
   const streamRef = useRef(null);
   const sourcesRef = useRef(new Set());
   const nextTimeRef = useRef(0);
+  const playbackGateTimerRef = useRef(null);
   const mutedRef = useRef(false);
   const closingRef = useRef(false);
   const busyRef = useRef(false);
@@ -74,6 +76,8 @@ export function useVoiceSession({ onToolCall }) {
   }, [onToolCall]);
 
   const stopPlayback = useCallback(() => {
+    clearTimeout(playbackGateTimerRef.current);
+    playbackGateTimerRef.current = null;
     for (const src of sourcesRef.current) {
       try {
         src.stop();
@@ -116,6 +120,8 @@ export function useVoiceSession({ onToolCall }) {
     if (!ctx) return;
     const pcm = base64ToInt16(b64);
     if (pcm.length === 0) return;
+    clearTimeout(playbackGateTimerRef.current);
+    playbackGateTimerRef.current = null;
     micNodeRef.current?.port.postMessage({ type: 'coach-speaking', speaking: true });
     const buffer = ctx.createBuffer(1, pcm.length, OUTPUT_SAMPLE_RATE);
     const data = buffer.getChannelData(0);
@@ -128,10 +134,13 @@ export function useVoiceSession({ onToolCall }) {
     nextTimeRef.current = startAt + buffer.duration;
     sourcesRef.current.add(src);
     src.onended = () => {
-      sourcesRef.current.delete(src);
-      if (sourcesRef.current.size === 0) {
-        micNodeRef.current?.port.postMessage({ type: 'coach-speaking', speaking: false });
-        setCoachSpeaking(false);
+      const wasActive = sourcesRef.current.delete(src);
+      if (wasActive && sourcesRef.current.size === 0) {
+        playbackGateTimerRef.current = setTimeout(() => {
+          playbackGateTimerRef.current = null;
+          micNodeRef.current?.port.postMessage({ type: 'coach-speaking', speaking: false });
+          setCoachSpeaking(false);
+        }, PLAYBACK_ECHO_GUARD_MS);
       }
     };
     setCoachSpeaking(true);
@@ -265,13 +274,6 @@ export function useVoiceSession({ onToolCall }) {
             audio: { data: bytesToBase64(new Uint8Array(chunk)), mimeType: 'audio/pcm;rate=16000' },
           });
         };
-        if (e.data?.type === 'interrupt') {
-          openRef.current.coach = null;
-          stopPlayback();
-          setUserSpeaking(true);
-          e.data.chunks.forEach(sendAudio);
-          return;
-        }
         sendAudio(e.data);
       };
       ctx.createMediaStreamSource(stream).connect(mic);
@@ -284,7 +286,7 @@ export function useVoiceSession({ onToolCall }) {
       setError(err.message || 'Could not start the voice session.');
       setStatus('error');
     }
-  }, [cleanup, handleMessage, stopPlayback]);
+  }, [cleanup, handleMessage]);
 
   const disconnect = useCallback(() => {
     cleanup();
